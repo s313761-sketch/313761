@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>馬力歐冒險 - 最終修復穩定版</title>
+    <style>
+        body { margin: 0; background: #1a1a1a; color: white; font-family: 'Arial', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        #ui { margin-bottom: 10px; font-size: 24px; font-weight: bold; background: rgba(0,0,0,0.8); padding: 10px 30px; border-radius: 50px; border: 2px solid #5c94fc; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        canvas { background: #5c94fc; border: 6px solid #fff; border-radius: 4px; display: block; cursor: none; }
+        .info { margin-top: 10px; color: #888; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        關卡: <span id="lvl">1</span> | 
+        得分: <span id="score">0</span> | 
+        時間: <span id="timer">0</span>s
+    </div>
+    
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    
+    <div class="info">左右鍵移動，空白鍵跳躍。吃到黃色圓圈可得分！</div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // UI 元素
+        const timerEl = document.getElementById('timer');
+        const scoreEl = document.getElementById('score');
+        const lvlEl = document.getElementById('lvl');
+
+        // 圖片物件 (預設先不給 src，避免立即崩潰)
+        const marioImg = new Image();
+        const bucketImg = new Image();
+        
+        // 嘗試載入圖片 (如果檔案不在旁邊，這段會失敗但不會卡死程式)
+        marioImg.src = '馬力歐.png';
+        bucketImg.src = '水桶.png';
+
+        // 遊戲狀態
+        let score = 0;
+        let startTime = Math.floor(Date.now() / 1000);
+        let player = { x: 50, y: 200, w: 60, h: 60, dx: 0, dy: 0, speed: 5, jump: -14, grounded: false };
+        let platforms = [
+            { x: 0, y: 350, w: 800, h: 50 }, // 主地面
+            { x: 300, y: 250, w: 200, h: 20 },
+            { x: 550, y: 180, w: 150, h: 20 }
+        ];
+        let coins = [
+            { x: 350, y: 210, w: 20, h: 20, active: true },
+            { x: 600, y: 140, w: 20, h: 20, active: true }
+        ];
+        let goal = { x: 720, y: 280, w: 60, h: 70 };
+        let keys = {};
+
+        function update() {
+            // 1. 更新秒數
+            timerEl.innerText = Math.floor(Date.now() / 1000) - startTime;
+
+            // 2. 移動處理
+            if (keys['ArrowRight']) player.dx = player.speed;
+            else if (keys['ArrowLeft']) player.dx = -player.speed;
+            else player.dx = 0;
+
+            if (keys[' '] && player.grounded) {
+                player.dy = player.jump;
+                player.grounded = false;
+            }
+
+            player.dy += 0.8; // 重力
+            player.x += player.dx;
+            player.y += player.dy;
+
+            // 3. 碰撞檢查 (地面)
+            player.grounded = false;
+            platforms.forEach(p => {
+                if (player.x < p.x + p.w && player.x + player.w > p.x &&
+                    player.y < p.y + p.h && player.y + player.h > p.y) {
+                    if (player.dy > 0) {
+                        player.y = p.y - player.h;
+                        player.dy = 0;
+                        player.grounded = true;
+                    }
+                }
+            });
+
+            // 4. 得分檢查 (吃金幣)
+            coins.forEach(c => {
+                if (c.active && player.x < c.x + c.w && player.x + player.w > c.x &&
+                    player.y < c.y + c.h && player.y + player.h > c.y) {
+                    c.active = false;
+                    score += 100;
+                    scoreEl.innerText = score;
+                }
+            });
+
+            // 5. 過關檢查
+            if (player.x < goal.x + goal.w && player.x + player.w > goal.x &&
+                player.y < goal.y + goal.h && player.y + player.h > goal.y) {
+                alert("恭喜過關！得分：" + score);
+                location.reload();
+            }
+
+            // 6. 掉落重來
+            if (player.y > canvas.height) {
+                player.x = 50; player.y = 200; player.dy = 0;
+            }
+            if (player.x < 0) player.x = 0;
+            if (player.x > 740) player.x = 740;
+        }
+
+        function draw() {
+            // A. 背景
+            ctx.fillStyle = '#5c94fc';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // B. 地面與平台
+            ctx.fillStyle = '#8B4513'; // 咖啡色
+            platforms.forEach(p => ctx.fillRect(p.x, p.y, p.w, p.h));
+
+            // C. 金幣
+            ctx.fillStyle = '#FFD700'; // 金色
+            coins.forEach(c => {
+                if (c.active) {
+                    ctx.beginPath();
+                    ctx.arc(c.x + 10, c.y + 10, 10, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#000';
+                    ctx.stroke();
+                }
+            });
+
+            // D. 終點 (水桶)
+            if (bucketImg.complete && bucketImg.naturalWidth > 0) {
+                ctx.drawImage(bucketImg, goal.x, goal.y, goal.w, goal.h);
+            } else {
+                ctx.fillStyle = 'green';
+                ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+            }
+
+            // E. 主角 (馬力歐)
+            if (marioImg.complete && marioImg.naturalWidth > 0) {
+                ctx.drawImage(marioImg, player.x, player.y, player.w, player.h);
+            } else {
+                ctx.fillStyle = 'red';
+                ctx.fillRect(player.x, player.y, player.w, player.h);
+            }
+
+            update();
+            requestAnimationFrame(draw);
+        }
+
+        // 事件監聽
+        window.addEventListener('keydown', (e) => { keys[e.key] = true; });
+        window.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+        // 啟動繪圖循環
+        draw();
+    </script>
+</body>
+</html>
+
+幫我把遊戲中的黃色方塊代替成這個照片
